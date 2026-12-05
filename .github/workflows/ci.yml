@@ -7,13 +7,26 @@ on:
 permissions:
   contents: read
 jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: 全履歴の秘密情報を検査
+        run: bash .github/scripts/gitleaks.sh
+
   test:
     strategy:
       matrix:
         os: [macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
@@ -22,14 +35,15 @@ jobs:
       - run: cargo test --locked
   required-ci:
     if: always()
-    needs: [test]
+    needs: [gitleaks, test]
     runs-on: ubuntu-latest
     steps:
       - name: Check required jobs and PR readiness
         env:
           DRAFT: ${{ github.event.pull_request.draft }}
+          GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
           TEST_RESULT: ${{ needs.test.result }}
         run: |
-          if [ "$DRAFT" = "true" ] || [ "$TEST_RESULT" != "success" ]; then
+          if [ "$DRAFT" = "true" ] || [ "$GITLEAKS_RESULT" != "success" ] || [ "$TEST_RESULT" != "success" ]; then
             exit 1
           fi
